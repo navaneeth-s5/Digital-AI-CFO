@@ -1,0 +1,27 @@
+# Python & SQLite
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+.venv/
+venv/
+backend/uploads/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Client PDFs & temporary files (exclude real client invoice scans by default)
+sample_data/
+*.log
+.DS_Store
