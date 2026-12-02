@@ -2,7 +2,6 @@
 __pycache__/
 *.py[cod]
 *$py.class
-*.db
 *.db-wal
 *.db-shm
 .pytest_cache/
@@ -21,7 +20,7 @@ frontend/.vite/
 *.pem
 *.key
 
-# Client PDFs & temporary files (exclude real client invoice scans by default)
-sample_data/
+# Original client PDFs (keep excluded from git)
+sample_data/client_invoices/
 *.log
 .DS_Store

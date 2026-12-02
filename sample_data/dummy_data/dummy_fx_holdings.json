@@ -1,0 +1,26 @@
+[
+  {
+    "currency": "USD",
+    "held_amount": 25000.0,
+    "holding_type": "EEFC_OR_TREASURY",
+    "avg_cost_rate_inr": 90.80,
+    "target_conversion_rate": 93.00,
+    "notes": "Dummy USD EEFC reserve"
+  },
+  {
+    "currency": "EUR",
+    "held_amount": 15000.0,
+    "holding_type": "EEFC_OR_TREASURY",
+    "avg_cost_rate_inr": 99.50,
+    "target_conversion_rate": 102.00,
+    "notes": "Dummy EUR export proceeds"
+  },
+  {
+    "currency": "GBP",
+    "held_amount": 4500.0,
+    "holding_type": "EEFC_OR_TREASURY",
+    "avg_cost_rate_inr": 119.20,
+    "target_conversion_rate": 122.00,
+    "notes": "Dummy GBP receivable pool"
+  }
+]
