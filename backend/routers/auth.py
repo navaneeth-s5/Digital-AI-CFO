@@ -7,8 +7,21 @@ from typing import Optional
 from fastapi import APIRouter, Header, status
 
 from db import get_connection
-from models import AuthResponse, LoginRequest, LogoutResponse, RegisterRequest, UserProfile
-from services.auth_service import get_user_by_token, login_user, logout_user, register_user
+from models import (
+    AuthResponse,
+    LoginRequest,
+    LogoutResponse,
+    RegisterRequest,
+    UserProfile,
+    UserProfileUpdateRequest,
+)
+from services.auth_service import (
+    get_user_by_token,
+    login_user,
+    logout_user,
+    register_user,
+    update_user_profile,
+)
 from services.governance_service import ApiError
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -76,5 +89,26 @@ def get_me(authorization: Optional[str] = Header(default=None, alias="Authorizat
                 message="Invalid or expired session token.",
             )
         return user
+    finally:
+        conn.close()
+
+
+@router.patch("/me", response_model=UserProfile, status_code=status.HTTP_200_OK)
+def patch_me(
+    req: UserProfileUpdateRequest,
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
+) -> UserProfile:
+    """Update the authenticated user's profile."""
+    token = _extract_bearer_token(authorization)
+    conn = get_connection()
+    try:
+        user = get_user_by_token(conn, token)
+        if user is None:
+            raise ApiError(
+                status_code=401,
+                code="UNAUTHORIZED",
+                message="Invalid or expired session token.",
+            )
+        return update_user_profile(conn, user.id, req)
     finally:
         conn.close()

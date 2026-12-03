@@ -197,6 +197,16 @@ export interface ClientCreateRequest {
   initial_account?: InitialAccountInput;
 }
 
+export interface ClientUpdateRequest {
+  business_name?: string;
+  industry?: string;
+  base_currency?: SupportedCurrency;
+  annual_turnover_inr?: number;
+  fiscal_year_start?: string;
+  gstin?: string | null;
+  pan?: string | null;
+}
+
 export interface AccountCreateRequest {
   client_id: string;
   bank_name: string;
@@ -206,6 +216,13 @@ export interface AccountCreateRequest {
   current_balance: number;
   od_limit?: number;
   ifsc_or_swift?: string | null;
+  is_primary?: boolean;
+}
+
+export interface AccountUpdateRequest {
+  current_balance?: number;
+  od_limit?: number;
+  bank_name?: string;
   is_primary?: boolean;
 }
 
@@ -1035,4 +1052,8 @@ export interface AuthResponse {
   access_token: string;
   token_type: string;
   user: AuthUser;
+}
+
+export interface AuthUserUpdateRequest {
+  full_name: string;
 }

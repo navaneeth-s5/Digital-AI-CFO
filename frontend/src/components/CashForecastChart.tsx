@@ -114,24 +114,31 @@ export const CashForecastChart: React.FC<CashForecastChartProps> = ({
               minTickGap={24}
             />
             <YAxis
+              domain={
+                forecast.min_projected_balance_inr > 0
+                  ? ['auto', 'auto']
+                  : [0, 'auto']
+              }
               tickFormatter={(v: number) => formatINR(v, { compact: true })}
               tick={{ fontSize: 11, fill: '#64748B' }}
               axisLine={false}
               tickLine={false}
               width={66}
             />
-            <ReferenceLine
-              y={0}
-              stroke="#F43F5E"
-              strokeDasharray="4 4"
-              strokeWidth={1.5}
-              label={{
+            {forecast.min_projected_balance_inr <= 0 && (
+              <ReferenceLine
+                y={0}
+                stroke="#F43F5E"
+                strokeDasharray="4 4"
+                strokeWidth={1.5}
+                label={{
                 value: '₹0 Zero Buffer',
                 position: 'insideTopRight',
                 fill: '#BE123C',
                 fontSize: 10,
               }}
             />
+            )}
             <Tooltip
               cursor={{ stroke: '#CBD5E1', strokeWidth: 1, strokeDasharray: '3 3' }}
               content={({ active, payload, label }) => {

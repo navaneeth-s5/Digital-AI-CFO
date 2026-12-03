@@ -17,6 +17,7 @@ import {
   Menu,
   Plus,
   Search,
+  Settings,
   ShieldCheck,
   Sparkles,
   TrendingUp,
@@ -70,7 +71,10 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     header: 'GOVERNANCE',
-    items: [{ label: 'Telemetry & Consent', to: '/governance', icon: ShieldCheck }],
+    items: [
+      { label: 'Telemetry & Consent', to: '/governance', icon: ShieldCheck },
+      { label: 'Settings', to: '/settings', icon: Settings },
+    ],
   },
 ];
 
@@ -88,6 +92,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/rm-portfolio': 'Bank RM Portfolio Intelligence',
   '/rm': 'Bank RM Portfolio Intelligence',
   '/governance': 'Agentic Governance, Consent & Audit',
+  '/settings': 'Workspace & CFO Settings',
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {

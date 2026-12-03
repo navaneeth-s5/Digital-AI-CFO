@@ -12,6 +12,7 @@ import { GovernancePage } from './pages/GovernancePage';
 import { InvoicesPage } from './pages/InvoicesPage';
 import { ReceivablesPayablesPage } from './pages/ReceivablesPayablesPage';
 import { RmWorkspacePage } from './pages/RmWorkspacePage';
+import { SettingsPage } from './pages/SettingsPage';
 
 const ProtectedApp: React.FC = () => {
   const { user, authLoading } = useRole();
@@ -49,6 +50,7 @@ const ProtectedApp: React.FC = () => {
         <Route path="/rm-signals" element={<RmWorkspacePage />} />
         <Route path="/rm-referrals" element={<RmWorkspacePage />} />
         <Route path="/governance" element={<GovernancePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/assistant" element={<AssistantPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

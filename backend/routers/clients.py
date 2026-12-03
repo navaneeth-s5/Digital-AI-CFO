@@ -11,9 +11,10 @@ from models import (
     ActorRole,
     ClientCreateRequest,
     ClientProfileRecord,
+    ClientUpdateRequest,
 )
 from services.governance_service import ActorContext, require_roles
-from services.reconciliation_service import create_client, list_clients
+from services.reconciliation_service import create_client, list_clients, update_client
 
 router = APIRouter(prefix="/api/clients", tags=["clients-onboarding"])
 
@@ -47,3 +48,20 @@ def post_client(
 ) -> ClientProfileRecord:
     """Onboard a real organization and optionally create its initial bank account atomically."""
     return create_client(conn, req, actor)
+
+
+@router.patch("/{client_id}", response_model=ClientProfileRecord)
+def patch_client(
+    client_id: str,
+    req: ClientUpdateRequest,
+    actor: ActorContext = Depends(
+        require_roles(
+            (ActorRole.MSME_OWNER, ActorRole.MSME_FINANCE),
+            action="ORG_UPDATE",
+            resource_type="rm_client",
+        )
+    ),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> ClientProfileRecord:
+    """Update organization profile fields in rm_clients."""
+    return update_client(conn, client_id, req, actor)

@@ -287,6 +287,16 @@ class AccountCreateRequest(InitialAccountRequest):
     client_id: str = DEFAULT_CLIENT_ID
 
 
+class AccountUpdateRequest(BaseModel):
+    bank_name: Optional[str] = None
+    account_number_masked: Optional[str] = None
+    account_type: Optional[AccountType] = None
+    current_balance: Optional[float] = None
+    od_limit: Optional[float] = Field(default=None, ge=0)
+    ifsc_or_swift: Optional[str] = None
+    is_primary: Optional[bool] = None
+
+
 class ClientCreateRequest(BaseModel):
     client_id: Optional[str] = None
     business_name: str = Field(min_length=1)
@@ -302,6 +312,16 @@ class ClientCreateRequest(BaseModel):
     relationship_tier: RelationshipTier = RelationshipTier.GROWTH_MSME
     primary_bank_share_pct: float = Field(default=0.0, ge=0, le=100)
     initial_account: Optional[InitialAccountRequest] = None
+
+
+class ClientUpdateRequest(BaseModel):
+    business_name: Optional[str] = None
+    industry: Optional[str] = None
+    gstin: Optional[str] = None
+    pan: Optional[str] = None
+    fiscal_year_start: Optional[str] = None
+    base_currency: Optional[SupportedCurrency] = None
+    annual_turnover_inr: Optional[float] = Field(default=None, ge=0)
 
 
 class ClientProfileRecord(BaseModel):
@@ -1156,6 +1176,10 @@ class UserProfile(BaseModel):
     client_id: str
     is_active: bool
     created_at: str
+
+
+class UserProfileUpdateRequest(BaseModel):
+    full_name: str = Field(min_length=1)
 
 
 class AuthResponse(BaseModel):

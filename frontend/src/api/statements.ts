@@ -1,7 +1,8 @@
-import { apiDelete, apiGet, apiPost, apiPostForm } from './client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm } from './client';
 import {
   AccountCreateRequest,
   AccountRecord,
+  AccountUpdateRequest,
   AutoReconcileResponse,
   ManualTransactionBulkRequest,
   ManualTransactionBulkResponse,
@@ -23,6 +24,20 @@ export async function createAccount(
 ): Promise<AccountRecord> {
   const res = await apiPost<AccountRecord | { account: AccountRecord }>(
     '/api/accounts',
+    payload,
+  );
+  if ('account' in res && res.account) {
+    return res.account;
+  }
+  return res as AccountRecord;
+}
+
+export async function updateAccount(
+  accountId: string,
+  payload: AccountUpdateRequest,
+): Promise<AccountRecord> {
+  const res = await apiPatch<AccountRecord | { account: AccountRecord }>(
+    `/api/accounts/${encodeURIComponent(accountId)}`,
     payload,
   );
   if ('account' in res && res.account) {

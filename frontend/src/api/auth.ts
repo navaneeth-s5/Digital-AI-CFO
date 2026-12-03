@@ -1,5 +1,11 @@
-import { AuthLoginRequest, AuthRegisterRequest, AuthResponse, AuthUser } from '../types';
-import { apiGet, apiPost } from './client';
+import {
+  AuthLoginRequest,
+  AuthRegisterRequest,
+  AuthResponse,
+  AuthUser,
+  AuthUserUpdateRequest,
+} from '../types';
+import { apiGet, apiPatch, apiPost } from './client';
 
 export function loginUser(payload: AuthLoginRequest): Promise<AuthResponse> {
   return apiPost<AuthResponse>('/api/auth/login', payload);
@@ -15,4 +21,8 @@ export function logoutUser(): Promise<{ ok?: boolean }> {
 
 export function getCurrentUser(): Promise<AuthUser> {
   return apiGet<AuthUser>('/api/auth/me');
+}
+
+export function updateCurrentUser(payload: AuthUserUpdateRequest): Promise<AuthUser> {
+  return apiPatch<AuthUser>('/api/auth/me', payload);
 }

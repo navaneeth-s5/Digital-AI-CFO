@@ -15,6 +15,7 @@ from models import (
     LogoutResponse,
     RegisterRequest,
     UserProfile,
+    UserProfileUpdateRequest,
 )
 from services.governance_service import ApiError, new_id
 
@@ -170,4 +171,30 @@ def get_user_by_token(conn: sqlite3.Connection, token: str) -> UserProfile | Non
         conn.execute("DELETE FROM auth_sessions WHERE token = ?", (token,))
         return None
 
+    return _row_to_user_profile(row)
+
+
+def update_user_profile(
+    conn: sqlite3.Connection,
+    user_id: str,
+    req: UserProfileUpdateRequest,
+) -> UserProfile:
+    """Update the authenticated user's full_name and return the updated UserProfile."""
+    full_name = req.full_name.strip()
+    if not full_name:
+        raise ApiError(
+            status_code=400,
+            code="VALIDATION_ERROR",
+            message="full_name must be non-empty.",
+        )
+
+    conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name, user_id))
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        raise ApiError(
+            status_code=404,
+            code="USER_NOT_FOUND",
+            message="Authenticated user not found.",
+        )
     return _row_to_user_profile(row)

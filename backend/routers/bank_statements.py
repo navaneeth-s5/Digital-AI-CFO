@@ -12,6 +12,7 @@ from db import get_db
 from models import (
     AccountCreateRequest,
     AccountRecord,
+    AccountUpdateRequest,
     ActorRole,
     AutoReconcileRequest,
     AutoReconcileResponse,
@@ -33,6 +34,7 @@ from services.reconciliation_service import (
     insert_manual_transactions,
     list_accounts,
     list_transactions,
+    update_account,
 )
 from services.statement_parser import (
     generate_sample_statement,
@@ -73,6 +75,23 @@ def post_account(
 ) -> AccountRecord:
     """Create a real bank or FX account for an existing organization."""
     return create_account(conn, req, actor)
+
+
+@router.patch("/accounts/{account_id}", response_model=AccountRecord)
+def patch_account(
+    account_id: str,
+    req: AccountUpdateRequest,
+    actor: ActorContext = Depends(
+        require_roles(
+            (ActorRole.MSME_OWNER, ActorRole.MSME_FINANCE),
+            action="ACCOUNT_UPDATE",
+            resource_type="account",
+        )
+    ),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> AccountRecord:
+    """Update a bank or FX account."""
+    return update_account(conn, account_id, req, actor)
 
 
 @router.delete("/accounts/{account_id}")

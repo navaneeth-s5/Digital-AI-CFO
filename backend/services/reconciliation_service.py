@@ -14,6 +14,7 @@ from models import (
     AccountCreateRequest,
     AccountRecord,
     AccountType,
+    AccountUpdateRequest,
     ActorRole,
     AgentType,
     AuditOutcome,
@@ -22,6 +23,7 @@ from models import (
     BatchStatus,
     ClientCreateRequest,
     ClientProfileRecord,
+    ClientUpdateRequest,
     InitialAccountRequest,
     InvoiceRecord,
     InvoiceReconcileRequest,
@@ -293,6 +295,94 @@ def create_client(
     return _row_to_client_profile(conn, row, include_accounts=True)
 
 
+def update_client(
+    conn: sqlite3.Connection,
+    client_id: str,
+    req: ClientUpdateRequest,
+    actor: ActorContext,
+) -> ClientProfileRecord:
+    """Update organization profile fields in rm_clients and log ORG_UPDATE to audit_logs."""
+    if actor.actor_role == ActorRole.MSME_OWNER:
+        existing = conn.execute(
+            "SELECT * FROM rm_clients WHERE client_id = ? AND owner_user_id = ?",
+            (client_id, actor.actor_id),
+        ).fetchone()
+    else:
+        existing = conn.execute(
+            "SELECT * FROM rm_clients WHERE client_id = ?",
+            (client_id,),
+        ).fetchone()
+
+    if not existing:
+        raise ApiError(
+            status_code=404,
+            code="CLIENT_NOT_FOUND",
+            message=f"Organization '{client_id}' not found.",
+            request_id=actor.request_id,
+        )
+
+    updates: dict[str, Any] = {}
+    if req.business_name is not None:
+        biz = req.business_name.strip()
+        if not biz:
+            raise ApiError(
+                status_code=400,
+                code="VALIDATION_ERROR",
+                message="business_name must be non-empty.",
+                request_id=actor.request_id,
+            )
+        updates["business_name"] = biz
+    if req.industry is not None:
+        ind = req.industry.strip()
+        if not ind:
+            raise ApiError(
+                status_code=400,
+                code="VALIDATION_ERROR",
+                message="industry must be non-empty.",
+                request_id=actor.request_id,
+            )
+        updates["industry"] = ind
+    if req.gstin is not None:
+        gstin = req.gstin.strip().upper() if req.gstin.strip() else None
+        if gstin is not None and (len(gstin) != 15 or not gstin.isalnum()):
+            raise ApiError(
+                status_code=400,
+                code="VALIDATION_ERROR",
+                message="gstin must be exactly 15 alphanumeric characters.",
+                request_id=actor.request_id,
+            )
+        updates["gstin"] = gstin
+    if req.pan is not None:
+        updates["pan"] = req.pan.strip().upper() if req.pan.strip() else None
+    if req.fiscal_year_start is not None:
+        updates["fiscal_year_start"] = req.fiscal_year_start.strip() or "04-01"
+    if req.base_currency is not None:
+        updates["base_currency"] = req.base_currency.value
+    if req.annual_turnover_inr is not None:
+        updates["annual_turnover_inr"] = round(float(req.annual_turnover_inr), 2)
+
+    if updates:
+        updates["last_activity_at"] = utcnow_iso()
+        set_clause = ", ".join(f"{col} = ?" for col in updates)
+        params = list(updates.values()) + [client_id]
+        with tx(conn):
+            conn.execute(f"UPDATE rm_clients SET {set_clause} WHERE client_id = ?", params)
+            log_audit(
+                conn,
+                client_id=client_id,
+                actor_id=actor.actor_id,
+                actor_role=actor.actor_role,
+                action="ORG_UPDATE",
+                resource_type="rm_client",
+                resource_id=client_id,
+                outcome=AuditOutcome.SUCCESS,
+                metadata={"updated_fields": sorted(k for k in updates if k != "last_activity_at")},
+            )
+
+    row = conn.execute("SELECT * FROM rm_clients WHERE client_id = ?", (client_id,)).fetchone()
+    return _row_to_client_profile(conn, row, include_accounts=True)
+
+
 def create_account(
     conn: sqlite3.Connection,
     req: AccountCreateRequest,
@@ -347,6 +437,76 @@ def create_account(
         )
 
     row = conn.execute("SELECT * FROM accounts WHERE id = ?", (acc_id,)).fetchone()
+    return row_to_account(row, get_rate_to_inr(conn, row["currency"]))
+
+
+def update_account(
+    conn: sqlite3.Connection,
+    account_id: str,
+    req: AccountUpdateRequest,
+    actor: ActorContext,
+) -> AccountRecord:
+    """Update a bank or FX account row and log ACCOUNT_UPDATE to audit_logs."""
+    existing = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if not existing:
+        raise ApiError(
+            status_code=404,
+            code="ACCOUNT_NOT_FOUND",
+            message=f"Account '{account_id}' not found.",
+            request_id=actor.request_id,
+        )
+
+    updates: dict[str, Any] = {}
+    if req.bank_name is not None:
+        bank_name = req.bank_name.strip()
+        if not bank_name:
+            raise ApiError(
+                status_code=400,
+                code="VALIDATION_ERROR",
+                message="bank_name must be non-empty.",
+                request_id=actor.request_id,
+            )
+        updates["bank_name"] = bank_name
+    if req.account_number_masked is not None:
+        acct_num = req.account_number_masked.strip()
+        if not acct_num:
+            raise ApiError(
+                status_code=400,
+                code="VALIDATION_ERROR",
+                message="account_number_masked must be non-empty.",
+                request_id=actor.request_id,
+            )
+        updates["account_number_masked"] = acct_num
+    if req.account_type is not None:
+        updates["account_type"] = req.account_type.value
+    if req.current_balance is not None:
+        updates["current_balance"] = round(float(req.current_balance), 2)
+    if req.od_limit is not None:
+        updates["od_limit"] = round(float(req.od_limit), 2)
+    if req.ifsc_or_swift is not None:
+        updates["ifsc_or_swift"] = req.ifsc_or_swift.strip() or None
+    if req.is_primary is not None:
+        updates["is_primary"] = 1 if req.is_primary else 0
+
+    if updates:
+        updates["last_synced_at"] = utcnow_iso()
+        set_clause = ", ".join(f"{col} = ?" for col in updates)
+        params = list(updates.values()) + [account_id]
+        with tx(conn):
+            conn.execute(f"UPDATE accounts SET {set_clause} WHERE id = ?", params)
+            log_audit(
+                conn,
+                client_id=existing["client_id"],
+                actor_id=actor.actor_id,
+                actor_role=actor.actor_role,
+                action="ACCOUNT_UPDATE",
+                resource_type="account",
+                resource_id=account_id,
+                outcome=AuditOutcome.SUCCESS,
+                metadata={"updated_fields": sorted(k for k in updates if k != "last_synced_at")},
+            )
+
+    row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
     return row_to_account(row, get_rate_to_inr(conn, row["currency"]))
 
 

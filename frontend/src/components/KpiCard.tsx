@@ -26,14 +26,17 @@ export const HeroKpiCard: React.FC<HeroKpiCardProps> = ({
         : 'text-slate-200';
 
   return (
-    <div className="rounded-2xl bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] p-5 text-white shadow-card">
+    <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] p-5 text-white shadow-card">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-slate-300">{label}</span>
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10">
           <Icon className="h-4 w-4 text-white" />
         </span>
       </div>
-      <div className="mt-3 text-[32px] font-bold leading-[1.15] tracking-tight tabular-nums">
+      <div
+        title={value}
+        className="mt-3 truncate text-2xl xl:text-[26px] font-bold leading-[1.15] tracking-tight tabular-nums"
+      >
         {value}
       </div>
       {(deltaText || subtext) && (
@@ -151,9 +154,12 @@ export const ActionKpiCard: React.FC<ActionKpiCardProps> = ({
         </div>
         {sublabel && <span className="text-[11px] font-medium text-slate-400">{sublabel}</span>}
       </div>
-      <div className="mt-2.5 flex items-baseline justify-between gap-3">
-        <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-          <span className="mr-1 text-sm font-medium text-slate-400">{currencyPrefix}</span>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div
+          title={`${currencyPrefix} ${amount}`}
+          className="min-w-0 truncate text-xl font-bold tracking-tight text-slate-900 tabular-nums"
+        >
+          <span className="mr-1 text-xs font-medium text-slate-400">{currencyPrefix}</span>
           {amount}
         </div>
         <button
