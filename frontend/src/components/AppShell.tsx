@@ -2,15 +2,18 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  AlertCircle,
   BarChart3,
   Bot,
   Briefcase,
   Building2,
-  ChevronDown,
+  CheckCircle2,
   FileSpreadsheet,
   FileText,
+  Info,
   Landmark,
   LayoutDashboard,
+  LogOut,
   Menu,
   Plus,
   Search,
@@ -21,8 +24,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { ROLE_DIRECTORY, useRole } from '../context/RoleContext';
-import { ActorRole } from '../types';
+import { useRole } from '../context/RoleContext';
 import { AssistantDrawer } from './AssistantDrawer';
 import { QuickSearchModal } from './QuickSearchModal';
 import { SetupWorkspaceModal } from './SetupWorkspaceModal';
@@ -90,6 +92,10 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
+    user,
+    logout,
+    toast,
+    dismissToast,
     actorRole,
     actorName,
     actorTitle,
@@ -98,7 +104,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     clientId,
     activeClient,
     viewMode,
-    setActorRole,
     setViewMode,
     setClientId,
     setAssistantOpen,
@@ -120,13 +125,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
   };
 
-  const handleRoleSelect = (nextRole: Exclude<ActorRole, 'SYSTEM'>) => {
-    setActorRole(nextRole);
-    if (nextRole === 'BANK_RM') {
-      navigate('/rm-portfolio');
-    } else if (location.pathname.startsWith('/rm')) {
-      navigate('/');
-    }
+  const handleSignOut = async () => {
+    await logout();
+    navigate('/login', { replace: true });
   };
 
   const SidebarContent = (
@@ -176,7 +177,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {/* Grouped Navigation */}
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {NAV_GROUPS.map((group) => (
+        {NAV_GROUPS.filter(
+          (group) =>
+            group.header !== 'BANK RM PORTAL' ||
+            actorRole === 'BANK_RM' ||
+            actorRole === 'AUDITOR',
+        ).map((group) => (
           <div key={group.header}>
             <div className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400/75">
               {group.header}
@@ -280,17 +286,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <span>Loading organizations...</span>
                 </div>
               ) : clients.length === 0 ? (
-                <div className="hidden items-center gap-2 xl:flex">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
-                    <Building2 className="h-3.5 w-3.5 text-amber-600" />
-                    Workspace Restored (No Organization)
+                <div className="hidden items-center gap-2 xl:flex shrink-0">
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800">
+                    <Building2 className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                    No Organization
                   </span>
                   <button
                     type="button"
                     onClick={() => openSetupModal('org')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#5B4CE2] px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#4F46E5]"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#5B4CE2] px-3 py-1 text-xs font-semibold text-white shadow-sm transition hover:bg-[#4F46E5]"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3.5 w-3.5 shrink-0" />
                     Setup Workspace
                   </button>
                 </div>
@@ -323,51 +329,55 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               )}
             </div>
 
-            {/* Right: View Mode Switcher, Role Governance Selector, Search, Ask AI CFO */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              {/* Segmented View Mode Switcher */}
-              <div className="hidden items-center rounded-full border border-slate-200 bg-slate-100 p-1 md:inline-flex">
-                <button
-                  type="button"
-                  onClick={() => handleModeSwitch('msme')}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                    viewMode === 'msme'
-                      ? 'bg-white text-[#4F46E5] shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  MSME Digital CFO
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModeSwitch('rm')}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                    viewMode === 'rm'
-                      ? 'bg-[#2563EB] text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Bank RM Intelligence
-                </button>
-              </div>
+            {/* Right: View Mode Switcher (RM/Auditor only), User Profile, Search, Ask AI CFO */}
+            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+              {(actorRole === 'BANK_RM' || actorRole === 'AUDITOR') && (
+                <div className="hidden items-center rounded-full border border-slate-200 bg-slate-100 p-1 md:inline-flex shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleModeSwitch('msme')}
+                    className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      viewMode === 'msme'
+                        ? 'bg-white text-[#4F46E5] shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    MSME Digital CFO
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleModeSwitch('rm')}
+                    className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      viewMode === 'rm'
+                        ? 'bg-[#2563EB] text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Bank RM Intelligence
+                  </button>
+                </div>
+              )}
 
-              {/* Fine-Grained Governance Role Selector */}
-              <div className="relative hidden items-center sm:flex">
-                <select
-                  aria-label="Active Actor Role"
-                  value={actorRole}
-                  onChange={(e) =>
-                    handleRoleSelect(e.target.value as Exclude<ActorRole, 'SYSTEM'>)
-                  }
-                  className="appearance-none rounded-full border border-slate-200 bg-white py-1.5 pl-3 pr-7 font-mono text-[11px] font-semibold text-slate-700 hover:border-slate-300 focus:border-[#5B4CE2] focus:outline-none"
+              {/* Authenticated User Profile & Sign Out */}
+              <div className="hidden shrink-0 items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pr-1.5 pl-3 sm:flex">
+                <div className="flex flex-col text-right leading-tight">
+                  <span className="whitespace-nowrap text-[11px] font-semibold text-slate-900">
+                    {user?.full_name || actorName}
+                  </span>
+                  <span className="whitespace-nowrap text-[10px] text-slate-500">{user?.email || ''}</span>
+                </div>
+                <span className="whitespace-nowrap rounded-full bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#5B4CE2]">
+                  {user?.role || actorRole}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  title="Sign Out"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:bg-rose-50 hover:text-rose-700 hover:ring-rose-200"
                 >
-                  {Object.values(ROLE_DIRECTORY).map((r) => (
-                    <option key={r.role} value={r.role}>
-                      {r.role}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <LogOut className="h-3 w-3 shrink-0" />
+                  <span>Sign Out</span>
+                </button>
               </div>
 
               {/* Search Command Trigger */}
@@ -466,6 +476,38 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         {/* Main Workspace Container */}
         <main className="mx-auto w-full max-w-[1600px] flex-1 p-4 sm:p-6">{children}</main>
       </div>
+
+      {/* Global Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed right-5 bottom-5 z-50 flex max-w-sm items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg transition-all ${
+            toast.tone === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-900'
+              : toast.tone === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-slate-200 bg-white text-slate-800'
+          }`}
+        >
+          {toast.tone === 'error' ? (
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+          ) : toast.tone === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          ) : (
+            <Info className="h-4 w-4 shrink-0 text-[#5B4CE2]" />
+          )}
+          <span className="flex-1">{toast.message}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+            className="rounded p-0.5 opacity-60 hover:opacity-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Global Overlays */}
       <AssistantDrawer />

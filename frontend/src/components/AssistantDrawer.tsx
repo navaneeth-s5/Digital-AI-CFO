@@ -230,7 +230,7 @@ export const AssistantPanel: React.FC<{
             </button>
           )}
           <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-            Live SQLite + FX Feed
+            Live Financial Ledger + FX Feed
           </span>
           <span
             className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${
@@ -239,11 +239,9 @@ export const AssistantPanel: React.FC<{
                 : 'bg-sky-50 text-sky-700'
             }`}
           >
-            {health?.llm_provider?.available && health.llm_provider.active_model
-              ? `Local Ollama • ${health.llm_provider.active_model} (Zero Paid API)`
-              : health?.llm_provider?.available === false
-                ? 'Deterministic Fallback (Ollama Offline)'
-                : 'Local Ollama • qwen2.5:7b (Zero Paid API)'}
+            {health?.llm_provider?.available === false
+              ? 'Deterministic Financial Engine'
+              : 'Private AI Engine • Active'}
           </span>
         </div>
       </div>

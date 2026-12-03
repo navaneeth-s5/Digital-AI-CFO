@@ -85,29 +85,64 @@ def _default_actor_id_for_role(role: ActorRole) -> str:
 
 
 def get_actor_context(
+    authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_actor_role: Optional[str] = Header(default=None, alias="X-Actor-Role"),
     x_actor_id: Optional[str] = Header(default=None, alias="X-Actor-Id"),
     x_client_id: Optional[str] = Header(default=None, alias="X-Client-Id"),
 ) -> ActorContext:
-    """Parse X-Actor-Role, X-Actor-Id, and X-Client-Id headers with MVP defaults."""
-    raw_role = (x_actor_role or DEFAULT_ACTOR_ROLE).strip().upper()
-    try:
-        role = ActorRole(raw_role)
-    except ValueError as exc:
-        raise ApiError(
-            status_code=400,
-            code="INVALID_ACTOR_ROLE",
-            message=f"Unsupported X-Actor-Role '{raw_role}'.",
-            details={"allowed_roles": [r.value for r in ActorRole]},
-        ) from exc
+    """Validate Authorization Bearer token against auth_sessions + users.
 
-    actor_id = (x_actor_id or "").strip() or _default_actor_id_for_role(role)
-    client_id = (x_client_id or "").strip() or DEFAULT_CLIENT_ID
-    return ActorContext(
-        actor_role=role,
-        actor_id=actor_id,
-        client_id=client_id,
-        request_id=new_id("req"),
+    Falls back to X-Actor-* headers ONLY when SME_CFO_ALLOW_HEADER_AUTH=1 (for unit tests).
+    """
+    if authorization and authorization.strip().lower().startswith("bearer "):
+        token = authorization.strip()[7:].strip()
+        if token:
+            from db import get_connection
+            from services.auth_service import get_user_by_token
+
+            conn = get_connection()
+            try:
+                user = get_user_by_token(conn, token)
+            finally:
+                conn.close()
+            if user is None:
+                raise ApiError(
+                    status_code=401,
+                    code="UNAUTHORIZED",
+                    message="Invalid or expired Bearer token.",
+                )
+            return ActorContext(
+                actor_role=user.role,
+                actor_id=user.id,
+                client_id=(x_client_id or "").strip() or user.client_id,
+                request_id=new_id("req"),
+            )
+
+    if os.environ.get("SME_CFO_ALLOW_HEADER_AUTH", "").strip() == "1":
+        raw_role = (x_actor_role or DEFAULT_ACTOR_ROLE).strip().upper()
+        try:
+            role = ActorRole(raw_role)
+        except ValueError as exc:
+            raise ApiError(
+                status_code=400,
+                code="INVALID_ACTOR_ROLE",
+                message=f"Unsupported X-Actor-Role '{raw_role}'.",
+                details={"allowed_roles": [r.value for r in ActorRole]},
+            ) from exc
+
+        actor_id = (x_actor_id or "").strip() or _default_actor_id_for_role(role)
+        client_id = (x_client_id or "").strip() or DEFAULT_CLIENT_ID
+        return ActorContext(
+            actor_role=role,
+            actor_id=actor_id,
+            client_id=client_id,
+            request_id=new_id("req"),
+        )
+
+    raise ApiError(
+        status_code=401,
+        code="UNAUTHORIZED",
+        message="Missing or invalid Authorization Bearer token.",
     )
 
 

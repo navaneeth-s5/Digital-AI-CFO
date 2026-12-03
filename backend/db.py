@@ -154,6 +154,7 @@ CREATE INDEX IF NOT EXISTS idx_fx_cache_pair_date ON fx_rates_cache(base_currenc
 -- 7. Bank RM Client Portfolio Metadata
 CREATE TABLE IF NOT EXISTS rm_clients (
     client_id              TEXT PRIMARY KEY,
+    owner_user_id          TEXT,
     business_name          TEXT NOT NULL,
     industry               TEXT NOT NULL,
     gstin                  TEXT,
@@ -162,6 +163,9 @@ CREATE TABLE IF NOT EXISTS rm_clients (
     primary_rm_name        TEXT NOT NULL,
     relationship_tier      TEXT NOT NULL CHECK (relationship_tier IN ('EMERGING_MSME', 'GROWTH_MSME', 'MID_CORPORATE')),
     base_currency          TEXT NOT NULL DEFAULT 'INR',
+    fiscal_year_start      TEXT DEFAULT '04-01',
+    pan                    TEXT,
+    period_lock_date       TEXT,
     health_score           INTEGER NOT NULL CHECK (health_score BETWEEN 0 AND 100),
     risk_band              TEXT NOT NULL CHECK (risk_band IN ('LOW', 'MODERATE', 'WATCH', 'HIGH')),
     primary_bank_share_pct REAL NOT NULL DEFAULT 0.0,
@@ -239,6 +243,26 @@ CREATE TABLE IF NOT EXISTS working_capital_referrals (
     updated_at              TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wc_referrals_client_status ON working_capital_referrals(client_id, status);
+
+-- 12. Enterprise Users & Authentication Sessions
+CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    email         TEXT NOT NULL UNIQUE,
+    full_name     TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('MSME_OWNER', 'MSME_FINANCE', 'BANK_RM', 'AUDITOR', 'SYSTEM')),
+    client_id     TEXT NOT NULL,
+    is_active     INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token         TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at    TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id);
 """
 
 
@@ -289,9 +313,23 @@ def get_db() -> Iterator[sqlite3.Connection]:
 
 
 def init_db(db_path: str | Path | None = None) -> None:
-    """Initialize all 11 SQLite tables and indexes idempotently."""
+    """Initialize all SQLite tables and indexes idempotently."""
     conn = get_connection(db_path)
     try:
         conn.executescript(DDL_STATEMENTS)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(rm_clients)").fetchall()}
+        migrations = [
+            ("owner_user_id", "TEXT"),
+            ("fiscal_year_start", "TEXT DEFAULT '04-01'"),
+            ("pan", "TEXT"),
+            ("period_lock_date", "TEXT"),
+        ]
+        migrated = False
+        for col_name, col_def in migrations:
+            if col_name not in cols:
+                conn.execute(f"ALTER TABLE rm_clients ADD COLUMN {col_name} {col_def}")
+                migrated = True
+        if migrated:
+            conn.commit()
     finally:
         conn.close()

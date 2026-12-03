@@ -143,6 +143,9 @@ def _row_to_client_profile(
         primary_rm_name=row["primary_rm_name"],
         relationship_tier=RelationshipTier(row["relationship_tier"]),
         base_currency=SupportedCurrency(row["base_currency"]),
+        fiscal_year_start=row["fiscal_year_start"] or "04-01",
+        pan=row["pan"],
+        period_lock_date=row["period_lock_date"],
         health_score=int(row["health_score"]),
         risk_band=RiskBand(row["risk_band"]),
         primary_bank_share_pct=float(row["primary_bank_share_pct"]),
@@ -153,10 +156,25 @@ def _row_to_client_profile(
 
 
 def list_clients(conn: sqlite3.Connection, actor: ActorContext) -> list[ClientProfileRecord]:
-    """List all registered organizations from rm_clients (returns [] when unconfigured)."""
-    rows = conn.execute(
-        "SELECT * FROM rm_clients ORDER BY created_at DESC, rowid DESC"
-    ).fetchall()
+    """List organizations scoped to the authenticated user (or consented clients for BANK_RM)."""
+    if actor.actor_role in (ActorRole.MSME_OWNER, ActorRole.MSME_FINANCE):
+        rows = conn.execute(
+            "SELECT * FROM rm_clients WHERE owner_user_id = ? ORDER BY created_at DESC, rowid DESC",
+            (actor.actor_id,),
+        ).fetchall()
+    elif actor.actor_role == ActorRole.BANK_RM:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT c.* FROM rm_clients c
+            INNER JOIN consents co ON co.client_id = c.client_id
+            WHERE co.grantee_role = 'BANK_RM' AND co.status = 'ACTIVE'
+            ORDER BY c.created_at DESC, c.rowid DESC
+            """
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM rm_clients ORDER BY created_at DESC, rowid DESC"
+        ).fetchall()
     include_accts = actor.actor_role != ActorRole.BANK_RM
     return [_row_to_client_profile(conn, r, include_accounts=include_accts) for r in rows]
 
@@ -187,7 +205,17 @@ def create_client(
             request_id=actor.request_id,
         )
 
-    gstin = req.gstin.strip() if req.gstin and req.gstin.strip() else None
+    gstin = req.gstin.strip().upper() if req.gstin and req.gstin.strip() else None
+    if gstin is not None and (len(gstin) != 15 or not gstin.isalnum()):
+        raise ApiError(
+            status_code=400,
+            code="VALIDATION_ERROR",
+            message="gstin must be exactly 15 alphanumeric characters.",
+            request_id=actor.request_id,
+        )
+    pan = req.pan.strip().upper() if req.pan and req.pan.strip() else None
+    fiscal_year_start = (req.fiscal_year_start or "04-01").strip() or "04-01"
+    period_lock_date = req.period_lock_date.strip() if req.period_lock_date and req.period_lock_date.strip() else None
     rm_id = req.primary_rm_id.strip() if req.primary_rm_id and req.primary_rm_id.strip() else DEFAULT_RM_ID
     rm_name = req.primary_rm_name.strip() if req.primary_rm_name and req.primary_rm_name.strip() else DEFAULT_RM_NAME
     now_iso = utcnow_iso()
@@ -197,13 +225,15 @@ def create_client(
         conn.execute(
             """
             INSERT INTO rm_clients (
-                client_id, business_name, industry, gstin, annual_turnover_inr,
+                client_id, owner_user_id, business_name, industry, gstin, annual_turnover_inr,
                 primary_rm_id, primary_rm_name, relationship_tier, base_currency,
+                fiscal_year_start, pan, period_lock_date,
                 health_score, risk_band, primary_bank_share_pct, last_activity_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 'LOW', ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 75, 'LOW', ?, ?, ?)
             """,
             (
                 cid,
+                actor.actor_id,
                 biz_name,
                 industry,
                 gstin,
@@ -212,6 +242,9 @@ def create_client(
                 rm_name,
                 req.relationship_tier.value,
                 req.base_currency.value,
+                fiscal_year_start,
+                pan,
+                period_lock_date,
                 round(float(req.primary_bank_share_pct), 2),
                 now_iso,
                 now_iso,
@@ -635,6 +668,43 @@ def _run_auto_reconcile_in_tx(
     return matches
 
 
+def _enforce_period_lock(
+    conn: sqlite3.Connection,
+    client_id: str,
+    txn_dates: list[str],
+    actor: ActorContext,
+    resource_type: str,
+    resource_id: str,
+) -> None:
+    """Block writes on or before the client's period_lock_date and log DENIED in audit_logs."""
+    row = conn.execute(
+        "SELECT period_lock_date FROM rm_clients WHERE client_id = ?",
+        (client_id,),
+    ).fetchone()
+    lock_date = row["period_lock_date"] if row and row["period_lock_date"] else None
+    if not lock_date:
+        return
+    for d in txn_dates:
+        if d and d <= lock_date:
+            log_audit(
+                conn,
+                client_id=client_id,
+                actor_id=actor.actor_id,
+                actor_role=actor.actor_role,
+                action="PERIOD_LOCK_VIOLATION",
+                resource_type=resource_type,
+                resource_id=resource_id,
+                outcome=AuditOutcome.DENIED,
+                metadata={"period_lock_date": lock_date, "blocked_date": d},
+            )
+            raise ApiError(
+                status_code=403,
+                code="PERIOD_LOCKED",
+                message=f"Transaction date '{d}' is on or before period lock date '{lock_date}'.",
+                request_id=actor.request_id,
+            )
+
+
 def commit_statement_batch(
     conn: sqlite3.Connection,
     req: StatementCommitRequest,
@@ -674,6 +744,14 @@ def commit_statement_batch(
             message=f"Statement batch '{req.batch_id}' was discarded and cannot be committed.",
             request_id=actor.request_id,
         )
+    _enforce_period_lock(
+        conn,
+        cid,
+        [r.txn_date for r in req.rows if r.selected],
+        actor,
+        resource_type="bank_statements_batch",
+        resource_id=req.batch_id,
+    )
 
     acct = conn.execute(
         "SELECT * FROM accounts WHERE id = ? AND client_id = ?",
@@ -902,6 +980,15 @@ def insert_manual_transactions(
             message=f"Account '{req.account_id}' not found for client '{cid}'.",
             request_id=actor.request_id,
         )
+
+    _enforce_period_lock(
+        conn,
+        cid,
+        [e.txn_date for e in req.entries],
+        actor,
+        resource_type="manual_transactions",
+        resource_id=req.account_id,
+    )
 
     acct_fx = get_rate_to_inr(conn, acct["currency"])
     now_iso = utcnow_iso()

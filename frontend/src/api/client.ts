@@ -1,5 +1,32 @@
 import { ActorRole, ErrorResponse } from '../types';
 
+export const TOKEN_STORAGE_KEY = 'sme_cfo_token';
+export const AUTH_EXPIRED_EVENT = 'sme_cfo_auth_expired';
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string): void {
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearStoredToken(): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface AuthContextSnapshot {
   actorRole: ActorRole;
   actorId: string;
@@ -45,6 +72,10 @@ export class ApiError extends Error {
 export function buildGovernanceHeaders(extra?: HeadersInit): Headers {
   const headers = new Headers(extra);
   const { actorRole, actorId, clientId } = getAuthContextSnapshot();
+  const token = getStoredToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
   headers.set('X-Actor-Role', actorRole);
   headers.set('X-Actor-Id', actorId);
   if (clientId) {
@@ -91,18 +122,46 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
   return new ApiError(res.status, `HTTP_${res.status}`, fallbackMsg);
 }
 
+function resolveTimeoutMs(url: string, init: RequestInit): number {
+  if (init.body instanceof FormData) return 45000;
+  const lower = url.toLowerCase();
+  if (
+    lower.includes('/ocr') ||
+    lower.includes('/upload') ||
+    lower.includes('/assistant') ||
+    lower.includes('/parse')
+  ) {
+    return 45000;
+  }
+  return 15000;
+}
+
 export async function apiRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = buildGovernanceHeaders(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
+  const controller = new AbortController();
+  const timeoutMs = resolveTimeoutMs(url, init);
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers });
+    res = await fetch(url, { ...init, headers, signal: init.signal ?? controller.signal });
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', `Request timed out after ${timeoutMs / 1000}s`);
+    }
     const msg = err instanceof Error ? err.message : 'Backend server unreachable';
     throw new ApiError(0, 'NETWORK_ERROR', `Network connection failed: ${msg}`);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  if (res.status === 401) {
+    clearStoredToken();
+    window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
   }
 
   if (!res.ok) {

@@ -370,6 +370,16 @@ def get_cockpit_summary(
             f"Review high-Z-score spend anomaly ({top_anom.description[:32]}, INR {top_anom.amount_inr:,.0f}, Z={top_anom.z_score})."
         )
 
+    open_ar = ageing.receivables_buckets.total
+    open_ap = ageing.payables_buckets.total
+    net_burn = round(max(0.0, outflows_30 - inflows_30), 2)
+    runway_months = round((total_cash_inr + od_headroom_inr) / net_burn, 1) if net_burn > 0 else None
+    rev_90 = insights.revenue_total_inr
+    exp_90 = insights.expense_total_inr
+    dso_days = round((open_ar / rev_90) * 90.0, 1) if rev_90 > 0 else 0.0
+    dpo_days = round((open_ap / exp_90) * 90.0, 1) if exp_90 > 0 else 0.0
+    ccc_days = round(dso_days - dpo_days, 1)
+
     return CockpitSummaryResponse(
         client_id=client_id,
         business_name=biz_name,
@@ -395,6 +405,11 @@ def get_cockpit_summary(
         primary_bank_share_pct=primary_share,
         recent_anomalies_count=len(insights.anomalies),
         top_recommendations=recs[:4],
+        net_burn_inr=net_burn,
+        runway_months=runway_months,
+        dso_days=dso_days,
+        dpo_days=dpo_days,
+        ccc_days=ccc_days,
     )
 
 

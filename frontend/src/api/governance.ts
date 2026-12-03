@@ -70,3 +70,17 @@ export function factoryResetWorkspace(
 ): Promise<FactoryResetResponse> {
   return apiPost<FactoryResetResponse>('/api/governance/factory-reset', payload);
 }
+
+export function setPeriodLock(
+  clientId: string,
+  periodLockDate: string | null,
+): Promise<{
+  client_id: string;
+  period_lock_date: string | null;
+  updated_at?: string;
+}> {
+  return apiPost('/api/governance/period-lock', {
+    client_id: clientId,
+    period_lock_date: periodLockDate,
+  });
+}

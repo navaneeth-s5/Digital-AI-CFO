@@ -83,19 +83,16 @@ export const ConsentShieldCard: React.FC<{
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
         {isConsentRevoked ? <Lock className="h-7 w-7" /> : <ShieldAlert className="h-7 w-7" />}
       </div>
-      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-0.5 font-mono text-xs font-semibold text-rose-700">
-        HTTP 403 • {code}
+      <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-0.5 text-xs font-semibold text-rose-700">
+        {isConsentRevoked ? 'Consent Required' : 'Access Restricted'}
       </div>
       <h3 className="mt-3 text-lg font-semibold text-slate-900">
         {title ||
           (isConsentRevoked
             ? 'Customer Consent Required / Revoked'
-            : 'Role-Based Access Boundary Enforced')}
+            : 'Restricted Workspace')}
       </h3>
       <p className="mx-auto mt-1.5 max-w-xl text-sm text-slate-600">{message}</p>
-      <p className="mx-auto mt-2 max-w-lg text-xs text-slate-400">
-        This denial has been synchronously logged to the immutable governance audit trail.
-      </p>
       {(primaryCtaLabel || secondaryCtaLabel) && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {primaryCtaLabel && onPrimaryCta && (

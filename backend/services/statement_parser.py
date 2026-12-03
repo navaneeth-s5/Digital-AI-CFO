@@ -307,7 +307,7 @@ def _detect_delimiter(sample_text: str, filename: str) -> str:
         return best if scores[best] > 0 else ","
 
 
-def _find_header_row_index(rows: list[list[Any]]) -> int:
+def _score_header_row(rows: list[list[Any]]) -> tuple[int, int]:
     """Scan first 40 rows for maximum canonical bank statement header keyword hits."""
     best_idx = 0
     best_score = -1
@@ -327,7 +327,13 @@ def _find_header_row_index(rows: list[list[Any]]) -> int:
         if score > best_score:
             best_score = score
             best_idx = i
-    return best_idx if best_score >= 2 else 0
+    return (best_idx if best_score >= 2 else 0), best_score
+
+
+def _find_header_row_index(rows: list[list[Any]]) -> int:
+    """Return the index of the best-scoring header row in the first 40 rows."""
+    idx, _ = _score_header_row(rows)
+    return idx
 
 
 def _table_from_csv_tsv(raw_bytes: bytes, filename: str) -> tuple[list[str], list[list[Any]], list[str]]:
@@ -348,18 +354,25 @@ def _table_from_csv_tsv(raw_bytes: bytes, filename: str) -> tuple[list[str], lis
 
 def _table_from_xlsx(raw_bytes: bytes) -> tuple[list[str], list[list[Any]], list[str]]:
     wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True, read_only=True)
-    all_rows: list[list[Any]] = []
+    best_rows: list[list[Any]] = []
+    best_hdr_idx = 0
+    best_sheet_score = -2
     for name in wb.sheetnames:
         ws = wb[name]
         sheet_rows = [list(r) for r in ws.iter_rows(values_only=True)]
         non_empty = [r for r in sheet_rows if any(c is not None and str(c).strip() for c in r)]
-        if len(non_empty) >= 2:
-            all_rows = non_empty
-            break
+        if len(non_empty) < 2:
+            continue
+        hdr_idx, score = _score_header_row(non_empty)
+        if score > best_sheet_score:
+            best_sheet_score = score
+            best_hdr_idx = hdr_idx
+            best_rows = non_empty
     wb.close()
-    if not all_rows:
+    if not best_rows:
         return [], [], ["Uploaded XLSX workbook contains no non-empty sheets"]
-    hdr_idx = _find_header_row_index(all_rows)
+    all_rows = best_rows
+    hdr_idx = best_hdr_idx
     raw_hdr = all_rows[hdr_idx]
     headers = [str(h).strip() if h is not None and str(h).strip() else f"Column_{i+1}" for i, h in enumerate(raw_hdr)]
     # Trim trailing blank header columns if rows are shorter

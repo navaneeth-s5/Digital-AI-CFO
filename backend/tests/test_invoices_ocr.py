@@ -36,9 +36,11 @@ class TestInvoicesOcr(unittest.TestCase):
         cls._prev_db = os.environ.get("SME_CFO_DB_PATH")
         cls._prev_llm = os.environ.get("SME_CFO_DISABLE_LIVE_LLM")
         cls._prev_seed = os.environ.get("SME_CFO_SEED_DEMO")
+        cls._prev_header_auth = os.environ.get("SME_CFO_ALLOW_HEADER_AUTH")
         os.environ["SME_CFO_DB_PATH"] = str(Path(cls._tmp_dir.name) / "test_invoices.db")
         os.environ["SME_CFO_DISABLE_LIVE_LLM"] = "1"
         os.environ["SME_CFO_SEED_DEMO"] = "1"
+        os.environ["SME_CFO_ALLOW_HEADER_AUTH"] = "1"
         cls._httpx_patcher = patch("services.fx_service.httpx.get", side_effect=_mock_fx_offline)
         cls._httpx_patcher.start()
         cls._upload_dir = Path(cls._tmp_dir.name) / "uploads"
@@ -57,6 +59,10 @@ class TestInvoicesOcr(unittest.TestCase):
             os.environ.pop("SME_CFO_DB_PATH", None)
         else:
             os.environ["SME_CFO_DB_PATH"] = cls._prev_db
+        if cls._prev_header_auth is None:
+            os.environ.pop("SME_CFO_ALLOW_HEADER_AUTH", None)
+        else:
+            os.environ["SME_CFO_ALLOW_HEADER_AUTH"] = cls._prev_header_auth
         if cls._prev_llm is None:
             os.environ.pop("SME_CFO_DISABLE_LIVE_LLM", None)
         else:

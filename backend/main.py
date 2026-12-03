@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from db import get_connection, init_db
 from models import ErrorDetail, ErrorResponse
 from routers import (
+    auth,
     auth_governance,
     bank_statements,
     clients,
@@ -84,6 +85,7 @@ async def validation_error_handler(_request: Request, exc: RequestValidationErro
     return JSONResponse(status_code=422, content=body.model_dump())
 
 
+app.include_router(auth.router)
 app.include_router(auth_governance.router)
 app.include_router(clients.router)
 app.include_router(cockpit.router)

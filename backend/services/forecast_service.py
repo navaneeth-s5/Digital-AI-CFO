@@ -36,20 +36,23 @@ def compute_cashflow_forecast(
     scen = scenario.strip().upper()
     today = date.today()
 
-    # 1. Starting liquid balance across accounts converted to INR
+    # 1. Starting liquid balance & OD headroom across accounts converted to INR
     acct_rows = conn.execute(
         """
-        SELECT id, account_type, currency, current_balance
+        SELECT id, account_type, currency, current_balance, od_limit
         FROM accounts
         WHERE client_id = ?
         """,
         (client_id,),
     ).fetchall()
     starting_balance_inr = 0.0
+    od_headroom_inr = 0.0
     for a in acct_rows:
         fx_rate = get_rate_to_inr(conn, a["currency"])
         starting_balance_inr += float(a["current_balance"]) * fx_rate
+        od_headroom_inr += float(a["od_limit"] or 0.0) * fx_rate
     starting_balance_inr = round(starting_balance_inr, 2)
+    od_headroom_inr = round(od_headroom_inr, 2)
 
     # 2. Scheduled AR & AP from open invoices
     inv_rows = conn.execute(
@@ -127,7 +130,7 @@ def compute_cashflow_forecast(
     cutoff_90 = (today - timedelta(days=90)).isoformat()
     txn_rows = conn.execute(
         """
-        SELECT txn_date, direction, amount_inr, category
+        SELECT txn_date, direction, amount_inr, category, reconciliation_status
         FROM bank_transactions
         WHERE client_id = ? AND txn_date >= ?
         ORDER BY txn_date ASC
@@ -145,7 +148,7 @@ def compute_cashflow_forecast(
         cat = t["category"]
         if t["direction"] == "debit" and cat in recurring_cats:
             cat_amounts[cat].append(amt)
-        else:
+        elif t["reconciliation_status"] != "MATCHED":
             if t["direction"] == "credit":
                 non_rec_daily_in[t["txn_date"]] += amt
             else:
@@ -208,7 +211,7 @@ def compute_cashflow_forecast(
         half_band = round(1.645 * residual_std * math.sqrt(day_idx), 2)
         lower_band = round(balance - half_band, 2)
         upper_band = round(balance + half_band, 2)
-        is_shortfall = balance < 0.0
+        is_shortfall = (balance + od_headroom_inr) < 0.0
 
         if balance < min_balance:
             min_balance = balance
@@ -227,8 +230,8 @@ def compute_cashflow_forecast(
             )
         )
 
-    shortfall_detected = min_balance < 0.0
-    max_gap_inr = round(max(0.0, -min_balance), 2)
+    shortfall_detected = (min_balance + od_headroom_inr) < 0.0
+    max_gap_inr = round(max(0.0, -(min_balance + od_headroom_inr)), 2)
 
     is_empty_history = len(acct_rows) == 0 and len(inv_rows) == 0 and len(txn_rows) == 0
     if is_empty_history:
@@ -301,6 +304,7 @@ def compute_cashflow_forecast(
         horizon_days=horizon,
         generated_at=utcnow_iso(),
         current_balance_inr=starting_balance_inr,
+        od_headroom_inr=od_headroom_inr,
         min_projected_balance_inr=round(min_balance, 2),
         shortfall_detected=shortfall_detected,
         shortfall_date=shortfall_date,

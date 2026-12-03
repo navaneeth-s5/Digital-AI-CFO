@@ -161,7 +161,7 @@ export const CockpitPage: React.FC = () => {
   }, [ageing, txns]);
 
   const runwayDisplay = useMemo(() => {
-    if (!cockpit || cockpit.period_30d.outflows_inr <= 0) {
+    if (!cockpit) {
       return {
         value: '—',
         unit: undefined,
@@ -169,13 +169,38 @@ export const CockpitPage: React.FC = () => {
         badgeTone: 'slate' as const,
       };
     }
-    const months = Math.max(0, cockpit.total_cash_balance_inr / cockpit.period_30d.outflows_inr);
-    const safeMonths = Number.isFinite(months) ? months : 0;
+
+    const netBurn = cockpit.net_burn_inr ?? Math.max(0, cockpit.period_30d.outflows_inr - cockpit.period_30d.inflows_inr);
+    if (cockpit.period_30d.inflows_inr >= cockpit.period_30d.outflows_inr && netBurn === 0) {
+      return {
+        value: 'Cash-Flow Positive',
+        unit: undefined,
+        badgeText: 'Self-Sustaining',
+        badgeTone: 'emerald' as const,
+      };
+    }
+
+    const months =
+      cockpit.runway_months !== undefined && cockpit.runway_months !== null
+        ? cockpit.runway_months
+        : netBurn > 0
+          ? Math.max(0, cockpit.total_cash_balance_inr / netBurn)
+          : null;
+
+    if (months === null || !Number.isFinite(months)) {
+      return {
+        value: '—',
+        unit: undefined,
+        badgeText: 'No Burn',
+        badgeTone: 'slate' as const,
+      };
+    }
+
     return {
-      value: safeMonths.toFixed(1),
+      value: months.toFixed(1),
       unit: 'Months',
-      badgeText: safeMonths >= 6 ? 'Healthy Buffer' : 'Tight Buffer',
-      badgeTone: (safeMonths >= 6 ? 'emerald' : 'amber') as 'emerald' | 'amber',
+      badgeText: months >= 6 ? 'Healthy Buffer' : 'Tight Buffer',
+      badgeTone: (months >= 6 ? 'emerald' : 'amber') as 'emerald' | 'amber',
     };
   }, [cockpit]);
 
@@ -302,7 +327,7 @@ export const CockpitPage: React.FC = () => {
       {
         step: '3. Upload Client Invoices (PDF/Image OCR)',
         description:
-          'Drag and drop one or multiple PDF/PNG/JPG invoices for RapidOCR/Tesseract extraction, BE date conversion, and UTR matching.',
+          'Drag and drop one or multiple PDF/PNG/JPG invoices for automated OCR extraction, date normalization, and UTR matching.',
         cta: 'Open Invoice OCR Studio',
         icon: FileText,
         onClick: () => navigate('/invoices'),
@@ -328,13 +353,13 @@ export const CockpitPage: React.FC = () => {
                 <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
                 {clientId
                   ? `Organization Ready: ${activeClient?.business_name}`
-                  : 'Clean Production Workspace'}
+                  : 'Getting Started'}
               </div>
               <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                Workspace Restored — Ready for Production Setup
+                Welcome to SME Digital CFO
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-200">
-                Zero pre-loaded sample or placeholder records are active. Connect your real business entity, bank accounts, statements, and scanned invoices to activate live cash-flow forecasting and consent-gated RM intelligence.
+                Set up your company profile and primary bank account to activate real-time cash-flow forecasting, automated reconciliation, and FX treasury intelligence.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-3">
@@ -483,12 +508,15 @@ export const CockpitPage: React.FC = () => {
             />
 
             <SiblingKpiCard
-              label="Monthly Burn (30d Outflows)"
-              value={formatINR(cockpit.period_30d.outflows_inr)}
+              label="Monthly Net Burn (30d)"
+              value={formatINR(
+                cockpit.net_burn_inr ??
+                  Math.max(0, cockpit.period_30d.outflows_inr - cockpit.period_30d.inflows_inr),
+              )}
               icon={Flame}
               badgeText={`${cockpit.period_30d.transaction_count} txns`}
               badgeTone="amber"
-              subtext={`Inflows ${formatINR(cockpit.period_30d.inflows_inr, { compact: true })}`}
+              subtext={`Outflows ${formatINR(cockpit.period_30d.outflows_inr, { compact: true })} · Inflows ${formatINR(cockpit.period_30d.inflows_inr, { compact: true })}`}
             />
 
             <SiblingKpiCard
@@ -518,6 +546,41 @@ export const CockpitPage: React.FC = () => {
               subtext={`FX Pool ${formatINR(cockpit.fx_holdings_total_inr, { compact: true })}`}
               onClick={() => navigate('/cash-flow')}
             />
+          </div>
+
+          {/* Working Capital Efficiency Strip */}
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Working Capital Efficiency
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-6 text-sm tabular-nums">
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-xs text-slate-500">DSO:</span>
+                  <span className="font-semibold text-slate-900">
+                    {cockpit.dso_days !== undefined ? `${cockpit.dso_days.toFixed(1)}d` : '—'}
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-xs text-slate-500">DPO:</span>
+                  <span className="font-semibold text-slate-900">
+                    {cockpit.dpo_days !== undefined ? `${cockpit.dpo_days.toFixed(1)}d` : '—'}
+                  </span>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-xs text-slate-500">Cash Conversion Cycle (CCC):</span>
+                  <span
+                    className={`font-semibold ${
+                      (cockpit.ccc_days ?? 0) <= 30 ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {cockpit.ccc_days !== undefined ? `${cockpit.ccc_days.toFixed(1)}d` : '—'}
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Row 2: 3-Col Action Cards */}

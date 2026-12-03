@@ -32,9 +32,11 @@ class TestGovernanceAndRm(unittest.TestCase):
         self._prev_db = os.environ.get("SME_CFO_DB_PATH")
         self._prev_llm = os.environ.get("SME_CFO_DISABLE_LIVE_LLM")
         self._prev_seed = os.environ.get("SME_CFO_SEED_DEMO")
+        self._prev_header_auth = os.environ.get("SME_CFO_ALLOW_HEADER_AUTH")
         os.environ["SME_CFO_DB_PATH"] = str(Path(self._tmp_dir.name) / "test_gov.db")
         os.environ["SME_CFO_DISABLE_LIVE_LLM"] = "1"
         os.environ["SME_CFO_SEED_DEMO"] = "1"
+        os.environ["SME_CFO_ALLOW_HEADER_AUTH"] = "1"
         self._httpx_patcher = patch("services.fx_service.httpx.get", side_effect=_mock_fx_offline)
         self._httpx_patcher.start()
         self._client_cm = TestClient(app)
@@ -47,6 +49,10 @@ class TestGovernanceAndRm(unittest.TestCase):
             os.environ.pop("SME_CFO_DB_PATH", None)
         else:
             os.environ["SME_CFO_DB_PATH"] = self._prev_db
+        if self._prev_header_auth is None:
+            os.environ.pop("SME_CFO_ALLOW_HEADER_AUTH", None)
+        else:
+            os.environ["SME_CFO_ALLOW_HEADER_AUTH"] = self._prev_header_auth
         if self._prev_llm is None:
             os.environ.pop("SME_CFO_DISABLE_LIVE_LLM", None)
         else:

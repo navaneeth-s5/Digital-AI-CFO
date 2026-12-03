@@ -320,7 +320,11 @@ def _parse_invoice_fields(
     elif "RYANHERCO" in re.sub(r"\s+", "", upper_all):
         counterparty = "Ryan Herco Flow Solutions"
     else:
+        _watermark_tokens = {"SAMPLE", "DUMMY", "FICTITIOUS", "COPY", "DRAFT", "ORIGINAL"}
         for ln in p1_lines[:8]:
+            words = set(re.findall(r"[A-Z]+", ln.upper()))
+            if words & _watermark_tokens:
+                continue
             if len(ln) >= 4 and not any(k in ln.lower() for k in ("page ", "invoice", "credit", "debit", "date", "account")):
                 counterparty = ln[:80]
                 break

@@ -22,6 +22,7 @@ import {
   getAuditLogs,
   getConsents,
   revokeConsent,
+  setPeriodLock,
   updateLlmConfig,
 } from '../api/governance';
 import { StatusBadge } from '../components/Badge';
@@ -44,11 +45,11 @@ const AGENT_CARDS_CONFIG: Array<{
   label: string;
   defaultModel: string;
 }> = [
-  { type: 'INVOICE_OCR', label: 'OCR Extractor', defaultModel: 'RapidOCR + Tesseract' },
+  { type: 'INVOICE_OCR', label: 'Document Intelligence', defaultModel: 'Invoice OCR Engine' },
   { type: 'STATEMENT_INGESTION', label: 'Bank Normalizer', defaultModel: 'Universal Parser' },
   { type: 'CASHFLOW_FORECAST', label: 'Cash Forecaster', defaultModel: 'Time-Series Engine' },
-  { type: 'FX_PREDICTION', label: 'FX Predictor', defaultModel: 'scikit-learn Ridge' },
-  { type: 'RM_BRIEF_GENERATOR', label: 'RM Brief Agent', defaultModel: 'ollama/qwen2.5:7b' },
+  { type: 'FX_PREDICTION', label: 'FX Predictor', defaultModel: 'Quantitative FX Engine' },
+  { type: 'RM_BRIEF_GENERATOR', label: 'RM Brief Agent', defaultModel: 'Private AI Engine' },
 ];
 
 const ALL_SCOPES: ConsentScope[] = [
@@ -108,6 +109,40 @@ export const GovernancePage: React.FC = () => {
   const [agentFilter, setAgentFilter] = useState<AgentType | ''>('');
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [auditRoleFilter, setAuditRoleFilter] = useState<ActorRole | ''>('');
+
+  // Accounting Period Lock state
+  const [periodLockInput, setPeriodLockInput] = useState<string>(activeClient?.period_lock_date ?? '');
+  const [periodLockSaving, setPeriodLockSaving] = useState(false);
+  const [periodLockMsg, setPeriodLockMsg] = useState<string | null>(null);
+  const [periodLockErr, setPeriodLockErr] = useState<unknown>(null);
+
+  useEffect(() => {
+    setPeriodLockInput(activeClient?.period_lock_date ?? '');
+    setPeriodLockMsg(null);
+    setPeriodLockErr(null);
+  }, [activeClient?.client_id, activeClient?.period_lock_date]);
+
+  const handleSavePeriodLock = async (nextDate: string | null) => {
+    if (!clientId) return;
+    setPeriodLockSaving(true);
+    setPeriodLockMsg(null);
+    setPeriodLockErr(null);
+    try {
+      const res = await setPeriodLock(clientId, nextDate);
+      setPeriodLockInput(res.period_lock_date ?? '');
+      setPeriodLockMsg(
+        res.period_lock_date
+          ? `Accounting period locked through ${res.period_lock_date}. Backdated commits and manual entries are blocked.`
+          : 'Accounting period lock cleared.',
+      );
+      await refreshClients();
+      bumpWorkspaceVersion();
+    } catch (err) {
+      setPeriodLockErr(err);
+    } finally {
+      setPeriodLockSaving(false);
+    }
+  };
   const [auditOutcomeFilter, setAuditOutcomeFilter] = useState<AuditOutcome | ''>('');
 
   const loadGovernance = useCallback(async () => {
@@ -309,15 +344,13 @@ export const GovernancePage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge tone={health?.llm_provider?.available === false ? 'amber' : 'emerald'}>
             <Bot className="h-3.5 w-3.5" />
-            {health?.llm_provider?.available && health.llm_provider.active_model
-              ? `Local Ollama • ${health.llm_provider.active_model} (Zero Paid API)`
-              : health?.llm_provider?.available === false
-                ? 'Deterministic Engine (Ollama Offline / Disabled)'
-                : 'Local Ollama • qwen2.5:7b (Zero Paid API)'}
+            {health?.llm_provider?.available === false
+              ? 'Deterministic Financial Engine'
+              : 'Private AI Engine • Active'}
           </StatusBadge>
           {health && (
             <StatusBadge tone="indigo">
-              {health.ml_engine} • {health.fx_feed_mode}
+              Quantitative FX Engine • Live ECB Feed
             </StatusBadge>
           )}
           {(actorRole === 'MSME_OWNER' || actorRole === 'AUDITOR') && health?.llm_provider && (
@@ -336,7 +369,7 @@ export const GovernancePage: React.FC = () => {
               }}
               className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
             >
-              {health.llm_provider.available ? 'Disable Ollama' : 'Enable Local Ollama'}
+              {health.llm_provider.available ? 'Disable AI Narratives' : 'Enable AI Narratives'}
             </button>
           )}
           <button
@@ -405,6 +438,73 @@ export const GovernancePage: React.FC = () => {
             )}
           </div>
         ))}
+      </div>
+
+      {/* Accounting Period Lock Control Card (MSME_OWNER) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-[#5B4CE2]" />
+              <h3 className="text-base font-semibold text-slate-900">
+                Accounting Period Lock
+              </h3>
+              <StatusBadge tone={activeClient?.period_lock_date ? 'amber' : 'slate'}>
+                {activeClient?.period_lock_date
+                  ? `Locked ≤ ${activeClient.period_lock_date}`
+                  : 'Unlocked'}
+              </StatusBadge>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Block backdated bank statement commits or manual ledger entries on or before the lock date.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={periodLockInput}
+              onChange={(e) => setPeriodLockInput(e.target.value)}
+              disabled={actorRole !== 'MSME_OWNER' || !clientId || periodLockSaving}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 font-mono text-xs text-slate-900 focus:border-[#5B4CE2] focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
+            />
+            <button
+              type="button"
+              disabled={
+                actorRole !== 'MSME_OWNER' ||
+                !clientId ||
+                !periodLockInput ||
+                periodLockSaving
+              }
+              onClick={() => handleSavePeriodLock(periodLockInput)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#5B4CE2] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#4F46E5] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {periodLockSaving ? 'Saving…' : 'Set Lock'}
+            </button>
+            {activeClient?.period_lock_date && (
+              <button
+                type="button"
+                disabled={actorRole !== 'MSME_OWNER' || !clientId || periodLockSaving}
+                onClick={() => handleSavePeriodLock(null)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Clear Lock
+              </button>
+            )}
+          </div>
+        </div>
+
+        {periodLockMsg && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{periodLockMsg}</span>
+          </div>
+        )}
+        {periodLockErr !== null && (
+          <div className="mt-3">
+            <ErrorBanner error={periodLockErr} />
+          </div>
+        )}
       </div>
 
       {/* Interactive Consent Manager (MSME_OWNER Controlled) */}

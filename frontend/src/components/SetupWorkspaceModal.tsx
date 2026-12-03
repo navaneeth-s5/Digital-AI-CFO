@@ -40,6 +40,8 @@ export const SetupWorkspaceModal: React.FC = () => {
   const [businessName, setBusinessName] = useState('');
   const [industry, setIndustry] = useState('');
   const [gstin, setGstin] = useState('');
+  const [pan, setPan] = useState('');
+  const [fiscalYearStart, setFiscalYearStart] = useState<'04-01' | '01-01'>('04-01');
   const [annualTurnover, setAnnualTurnover] = useState('');
   const [baseCurrency, setBaseCurrency] = useState<SupportedCurrency>('INR');
   const [relationshipTier, setRelationshipTier] = useState<RelationshipTier>('GROWTH_MSME');
@@ -130,6 +132,8 @@ export const SetupWorkspaceModal: React.FC = () => {
         business_name: businessName.trim(),
         industry: industry.trim(),
         gstin: gstin.trim() || null,
+        pan: pan.trim() || null,
+        fiscal_year_start: fiscalYearStart,
         annual_turnover_inr: Math.max(0, parseFloat(annualTurnover) || 0),
         base_currency: baseCurrency,
         relationship_tier: relationshipTier,
@@ -309,6 +313,30 @@ export const SetupWorkspaceModal: React.FC = () => {
                     placeholder="e.g., 27AABCD1234E1Z5"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#5B4CE2] focus:outline-none"
                   />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700">PAN (Optional)</span>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={pan}
+                    onChange={(e) => setPan(e.target.value.toUpperCase())}
+                    placeholder="e.g., AABCD1234E"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs text-slate-900 focus:border-[#5B4CE2] focus:outline-none"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700">Fiscal Year Start</span>
+                  <select
+                    value={fiscalYearStart}
+                    onChange={(e) => setFiscalYearStart(e.target.value as '04-01' | '01-01')}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-[#5B4CE2] focus:outline-none"
+                  >
+                    <option value="04-01">04-01 (Apr–Mar India FY)</option>
+                    <option value="01-01">01-01 (Jan–Dec Calendar)</option>
+                  </select>
                 </label>
 
                 <label className="space-y-1">

@@ -35,11 +35,10 @@ export const AssistantPage: React.FC = () => {
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
             <Bot className="h-4 w-4 text-[#5B4CE2]" />
-            Local-First AI Architecture
+            Private Enterprise AI Architecture
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-600">
-            Powered by local Ollama models (<span className="font-mono">qwen2.5:7b</span> /{' '}
-            <span className="font-mono">gemma3:4b</span>) with zero paid external LLM APIs required, backed by deterministic financial state verification.
+            Powered by an on-premise private AI engine with zero external data leakage, backed by deterministic financial state verification.
           </p>
         </div>
 

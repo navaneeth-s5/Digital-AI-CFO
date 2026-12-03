@@ -294,6 +294,9 @@ class ClientCreateRequest(BaseModel):
     gstin: Optional[str] = None
     annual_turnover_inr: float = Field(default=0.0, ge=0)
     base_currency: SupportedCurrency = SupportedCurrency.INR
+    fiscal_year_start: str = "04-01"
+    pan: Optional[str] = None
+    period_lock_date: Optional[str] = None
     primary_rm_id: str = DEFAULT_RM_ID
     primary_rm_name: str = DEFAULT_RM_NAME
     relationship_tier: RelationshipTier = RelationshipTier.GROWTH_MSME
@@ -311,6 +314,9 @@ class ClientProfileRecord(BaseModel):
     primary_rm_name: str
     relationship_tier: RelationshipTier
     base_currency: SupportedCurrency
+    fiscal_year_start: str = "04-01"
+    pan: Optional[str] = None
+    period_lock_date: Optional[str] = None
     health_score: int
     risk_band: RiskBand
     primary_bank_share_pct: float
@@ -348,6 +354,11 @@ class CockpitSummaryResponse(BaseModel):
     primary_bank_share_pct: float
     recent_anomalies_count: int
     top_recommendations: list[str]
+    net_burn_inr: float = 0.0
+    runway_months: Optional[float] = None
+    dso_days: float = 0.0
+    dpo_days: float = 0.0
+    ccc_days: float = 0.0
 
 
 class AgeingBuckets(BaseModel):
@@ -441,6 +452,7 @@ class CashflowForecastResponse(BaseModel):
     horizon_days: int
     generated_at: str
     current_balance_inr: float
+    od_headroom_inr: float = 0.0
     min_projected_balance_inr: float
     shortfall_detected: bool
     shortfall_date: Optional[str] = None
@@ -1116,3 +1128,43 @@ class AssistantQueryResponse(BaseModel):
     confidence_note: str
     model_used: str = "deterministic-cfo-engine"
     agent_run_id: str
+
+
+# =============================================================================
+# 11. Enterprise Authentication & Session Contracts
+# =============================================================================
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=3)
+    full_name: str = Field(min_length=1)
+    password: str = Field(min_length=6)
+    role: ActorRole = ActorRole.MSME_OWNER
+    client_id: str = DEFAULT_CLIENT_ID
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3)
+    password: str = Field(min_length=1)
+
+
+class UserProfile(BaseModel):
+    id: str
+    email: str
+    full_name: str
+    role: ActorRole
+    client_id: str
+    is_active: bool
+    created_at: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_at: str
+    user: UserProfile
+
+
+class LogoutResponse(BaseModel):
+    logged_out: bool
+    message: str

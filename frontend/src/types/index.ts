@@ -169,6 +169,9 @@ export interface ClientProfileRecord {
   business_name: string;
   industry: string;
   gstin: string | null;
+  pan?: string | null;
+  fiscal_year_start?: string;
+  period_lock_date?: string | null;
   annual_turnover_inr: number;
   base_currency: SupportedCurrency;
   relationship_tier: RelationshipTier;
@@ -183,6 +186,9 @@ export interface ClientCreateRequest {
   business_name: string;
   industry: string;
   gstin?: string | null;
+  pan?: string | null;
+  fiscal_year_start?: string;
+  period_lock_date?: string | null;
   annual_turnover_inr: number;
   base_currency: SupportedCurrency;
   relationship_tier?: RelationshipTier;
@@ -248,6 +254,11 @@ export interface CockpitSummaryResponse {
   primary_bank_share_pct: number;
   recent_anomalies_count: number;
   top_recommendations: string[];
+  net_burn_inr?: number;
+  runway_months?: number | null;
+  dso_days?: number;
+  dpo_days?: number;
+  ccc_days?: number;
 }
 
 export interface AgeingBuckets {
@@ -340,6 +351,7 @@ export interface CashflowForecastResponse {
   horizon_days: number;
   generated_at: string;
   current_balance_inr: number;
+  od_headroom_inr?: number;
   min_projected_balance_inr: number;
   shortfall_detected: boolean;
   shortfall_date: string | null;
@@ -991,4 +1003,36 @@ export interface AssistantQueryResponse {
   confidence_note: string;
   agent_run_id: string;
   model_used?: string;
+}
+
+// =============================================================================
+// 11. Enterprise Authentication Contracts
+// =============================================================================
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Exclude<ActorRole, 'SYSTEM'>;
+  client_id?: string | null;
+  is_active?: boolean;
+  created_at?: string;
+}
+
+export interface AuthLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface AuthRegisterRequest {
+  email: string;
+  password: string;
+  full_name: string;
+  role: Exclude<ActorRole, 'SYSTEM'>;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
 }

@@ -7,9 +7,22 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { setAuthContextSnapshot } from '../api/client';
+import { getCurrentUser, loginUser, logoutUser, registerUser } from '../api/auth';
+import {
+  AUTH_EXPIRED_EVENT,
+  clearStoredToken,
+  getStoredToken,
+  setAuthContextSnapshot,
+  setStoredToken,
+} from '../api/client';
 import { getClients } from '../api/clients';
-import { ActorRole, ClientProfileRecord } from '../types';
+import {
+  ActorRole,
+  AuthLoginRequest,
+  AuthRegisterRequest,
+  AuthUser,
+  ClientProfileRecord,
+} from '../types';
 
 export type ViewMode = 'msme' | 'rm';
 
@@ -53,8 +66,24 @@ export const ROLE_DIRECTORY: Record<Exclude<ActorRole, 'SYSTEM'>, RoleMeta> = {
 };
 
 export type SetupModalMode = 'org' | 'account';
+export type ToastTone = 'success' | 'error' | 'info';
+
+export interface ToastMessage {
+  id: number;
+  message: string;
+  tone: ToastTone;
+}
 
 interface RoleContextValue {
+  user: AuthUser | null;
+  token: string | null;
+  authLoading: boolean;
+  login: (payload: AuthLoginRequest) => Promise<AuthUser>;
+  register: (payload: AuthRegisterRequest) => Promise<AuthUser>;
+  logout: () => Promise<void>;
+  toast: ToastMessage | null;
+  showToast: (message: string, tone?: ToastTone) => void;
+  dismissToast: () => void;
   actorRole: Exclude<ActorRole, 'SYSTEM'>;
   actorId: string;
   actorName: string;
@@ -87,9 +116,15 @@ interface RoleContextValue {
 const RoleContext = createContext<RoleContextValue | null>(null);
 
 export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [actorRole, setActorRoleState] = useState<Exclude<ActorRole, 'SYSTEM'>>('MSME_OWNER');
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(() => getStoredToken());
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const [actorRoleOverride, setActorRoleOverride] = useState<Exclude<ActorRole, 'SYSTEM'> | null>(null);
   const [clients, setClients] = useState<ClientProfileRecord[]>([]);
-  const [clientsLoading, setClientsLoading] = useState<boolean>(true);
+  const [clientsLoading, setClientsLoading] = useState<boolean>(false);
   const [clientsError, setClientsError] = useState<unknown>(null);
   const [clientId, setClientIdState] = useState<string>('');
   const clientIdRef = useRef<string>('');
@@ -101,16 +136,38 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [bankTheme, setBankTheme] = useState<'default' | 'partner-bank'>('default');
 
+  const actorRole: Exclude<ActorRole, 'SYSTEM'> =
+    actorRoleOverride ?? user?.role ?? 'MSME_OWNER';
   const roleMeta = ROLE_DIRECTORY[actorRole];
+  const derivedActorId = user?.id || roleMeta.actorId;
   const activeClient = useMemo(
     () => clients.find((c) => c.client_id === clientId) || null,
     [clients, clientId],
   );
 
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
+  const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), message, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4500);
+  }, []);
+
   // Keep synchronous snapshot updated during render as well as mutations
   setAuthContextSnapshot({
     actorRole,
-    actorId: roleMeta.actorId,
+    actorId: derivedActorId,
     clientId,
   });
 
@@ -140,7 +197,7 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clientIdRef.current = nextClientId;
         setAuthContextSnapshot({
           actorRole,
-          actorId: roleMeta.actorId,
+          actorId: derivedActorId,
           clientId: nextClientId,
         });
         setClientIdState(nextClientId);
@@ -152,40 +209,130 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setClientsLoading(false);
       }
     },
-    [actorRole, roleMeta.actorId],
+    [actorRole, derivedActorId],
   );
 
+  // Hydrate authenticated user on mount
   useEffect(() => {
-    void refreshClients();
-    // Initial load on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const existingToken = getStoredToken();
+    if (!existingToken) {
+      setAuthLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setAuthLoading(true);
+    getCurrentUser()
+      .then((me) => {
+        if (cancelled) return;
+        setUser(me);
+        setToken(existingToken);
+        setActorRoleOverride(null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        clearStoredToken();
+        setToken(null);
+        setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Listen for 401 auth-expired events from API client
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      clearStoredToken();
+      setToken(null);
+      setUser(null);
+      setActorRoleOverride(null);
+      setClients([]);
+      setClientIdState('');
+      clientIdRef.current = '';
+      showToast('Session expired. Please sign in again.', 'error');
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+  }, [showToast]);
+
+  // Load clients whenever authenticated user changes
+  useEffect(() => {
+    if (token && user) {
+      void refreshClients(user.client_id || undefined);
+    }
+  }, [token, user, refreshClients]);
+
+  const login = useCallback(
+    async (payload: AuthLoginRequest): Promise<AuthUser> => {
+      const res = await loginUser(payload);
+      setStoredToken(res.access_token);
+      setToken(res.access_token);
+      setUser(res.user);
+      setActorRoleOverride(null);
+      showToast(`Welcome back, ${res.user.full_name}`, 'success');
+      return res.user;
+    },
+    [showToast],
+  );
+
+  const register = useCallback(
+    async (payload: AuthRegisterRequest): Promise<AuthUser> => {
+      const res = await registerUser(payload);
+      setStoredToken(res.access_token);
+      setToken(res.access_token);
+      setUser(res.user);
+      setActorRoleOverride(null);
+      showToast(`Account created for ${res.user.full_name}`, 'success');
+      return res.user;
+    },
+    [showToast],
+  );
+
+  const logout = useCallback(async () => {
+    try {
+      if (getStoredToken()) {
+        await logoutUser();
+      }
+    } catch {
+      // Best-effort server logout
+    } finally {
+      clearStoredToken();
+      setToken(null);
+      setUser(null);
+      setActorRoleOverride(null);
+      setClients([]);
+      setClientIdState('');
+      clientIdRef.current = '';
+      showToast('Signed out cleanly.', 'info');
+    }
+  }, [showToast]);
 
   const setActorRole = useCallback(
     (nextRole: Exclude<ActorRole, 'SYSTEM'>) => {
-      const nextMeta = ROLE_DIRECTORY[nextRole];
       setAuthContextSnapshot({
         actorRole: nextRole,
-        actorId: nextMeta.actorId,
+        actorId: derivedActorId,
         clientId: clientIdRef.current,
       });
-      setActorRoleState(nextRole);
+      setActorRoleOverride(nextRole);
     },
-    [],
+    [derivedActorId],
   );
 
   const setViewMode = useCallback(
     (mode: ViewMode) => {
       const nextRole: Exclude<ActorRole, 'SYSTEM'> = mode === 'rm' ? 'BANK_RM' : 'MSME_OWNER';
-      const nextMeta = ROLE_DIRECTORY[nextRole];
       setAuthContextSnapshot({
         actorRole: nextRole,
-        actorId: nextMeta.actorId,
+        actorId: derivedActorId,
         clientId: clientIdRef.current,
       });
-      setActorRoleState(nextRole);
+      setActorRoleOverride(nextRole);
     },
-    [],
+    [derivedActorId],
   );
 
   const setClientId = useCallback(
@@ -193,12 +340,12 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clientIdRef.current = nextClientId;
       setAuthContextSnapshot({
         actorRole,
-        actorId: roleMeta.actorId,
+        actorId: derivedActorId,
         clientId: nextClientId,
       });
       setClientIdState(nextClientId);
     },
-    [actorRole, roleMeta.actorId],
+    [actorRole, derivedActorId],
   );
 
   const openSetupModal = useCallback(
@@ -241,10 +388,19 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const value = useMemo<RoleContextValue>(
     () => ({
+      user,
+      token,
+      authLoading,
+      login,
+      register,
+      logout,
+      toast,
+      showToast,
+      dismissToast,
       actorRole,
-      actorId: roleMeta.actorId,
-      actorName: roleMeta.displayName,
-      actorTitle: roleMeta.title,
+      actorId: derivedActorId,
+      actorName: user?.full_name || roleMeta.displayName,
+      actorTitle: user?.email || roleMeta.title,
       clients,
       clientsLoading,
       clientsError,
@@ -270,7 +426,17 @@ export const RoleProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setBankTheme,
     }),
     [
+      user,
+      token,
+      authLoading,
+      login,
+      register,
+      logout,
+      toast,
+      showToast,
+      dismissToast,
       actorRole,
+      derivedActorId,
       roleMeta,
       clients,
       clientsLoading,

@@ -70,9 +70,11 @@ class TestFactoryResetAndOnboarding(unittest.TestCase):
         self._prev_llm = os.environ.get("SME_CFO_DISABLE_LIVE_LLM")
         self._prev_seed = os.environ.get("SME_CFO_SEED_DEMO")
         self._prev_upload = os.environ.get("SME_CFO_UPLOADED_INVOICES_DIR")
+        self._prev_header_auth = os.environ.get("SME_CFO_ALLOW_HEADER_AUTH")
 
         os.environ["SME_CFO_DB_PATH"] = str(Path(self._tmp_dir.name) / "factory_clean.db")
         os.environ["SME_CFO_DISABLE_LIVE_LLM"] = "1"
+        os.environ["SME_CFO_ALLOW_HEADER_AUTH"] = "1"
         os.environ.pop("SME_CFO_SEED_DEMO", None)
         self._upload_dir = Path(self._tmp_dir.name) / "uploads" / "invoices"
         os.environ["SME_CFO_UPLOADED_INVOICES_DIR"] = str(self._upload_dir)
@@ -95,6 +97,7 @@ class TestFactoryResetAndOnboarding(unittest.TestCase):
             ("SME_CFO_DISABLE_LIVE_LLM", self._prev_llm),
             ("SME_CFO_SEED_DEMO", self._prev_seed),
             ("SME_CFO_UPLOADED_INVOICES_DIR", self._prev_upload),
+            ("SME_CFO_ALLOW_HEADER_AUTH", self._prev_header_auth),
         ):
             if prev is None:
                 os.environ.pop(key, None)

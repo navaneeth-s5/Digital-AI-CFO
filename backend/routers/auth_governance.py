@@ -8,11 +8,12 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 
-from db import get_db
+from db import get_db, tx
 from models import (
     ActorRole,
     AgentRunRecord,
     AuditLogRecord,
+    AuditOutcome,
     ConsentCreateRequest,
     ConsentCreateResponse,
     ConsentRecord,
@@ -25,11 +26,13 @@ from models import (
 from services.fx_service import ensure_fx_rates_cached
 from services.governance_service import (
     ActorContext,
+    ApiError,
     create_consent,
     factory_reset,
     list_agent_runs,
     list_audit_logs,
     list_consents,
+    log_audit,
     require_roles,
     revoke_consent,
 )
@@ -192,3 +195,47 @@ def post_factory_reset(
 ) -> FactoryResetResponse:
     """Clear all business tables and uploaded files (requires confirm=true; MSME_OWNER or AUDITOR)."""
     return factory_reset(conn, req, actor)
+
+
+class PeriodLockRequest(BaseModel):
+    client_id: str
+    period_lock_date: Optional[str] = None
+
+
+@router.post("/governance/period-lock")
+def post_period_lock(
+    req: PeriodLockRequest,
+    actor: ActorContext = Depends(
+        require_roles(
+            (ActorRole.MSME_OWNER,),
+            action="PERIOD_LOCK_UPDATE",
+            resource_type="rm_clients",
+        )
+    ),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict:
+    """Update rm_clients.period_lock_date (MSME_OWNER only) and log PERIOD_LOCK_UPDATE."""
+    cid = req.client_id.strip()
+    row = conn.execute("SELECT client_id FROM rm_clients WHERE client_id = ?", (cid,)).fetchone()
+    if not row:
+        raise ApiError(
+            status_code=404,
+            code="CLIENT_NOT_FOUND",
+            message=f"Organization '{cid}' not found.",
+            request_id=actor.request_id,
+        )
+    lock_date = req.period_lock_date.strip() if req.period_lock_date and req.period_lock_date.strip() else None
+    with tx(conn):
+        conn.execute("UPDATE rm_clients SET period_lock_date = ? WHERE client_id = ?", (lock_date, cid))
+        log_audit(
+            conn,
+            client_id=cid,
+            actor_id=actor.actor_id,
+            actor_role=actor.actor_role,
+            action="PERIOD_LOCK_UPDATE",
+            resource_type="rm_clients",
+            resource_id=cid,
+            outcome=AuditOutcome.SUCCESS,
+            metadata={"period_lock_date": lock_date},
+        )
+    return {"client_id": cid, "period_lock_date": lock_date, "status": "UPDATED"}
