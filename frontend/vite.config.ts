@@ -15,6 +15,15 @@ export default defineConfig({
       },
     },
   },
+  preview: {
+    allowedHosts: true,
+    proxy: {
+      '/api': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     rollupOptions: {
       output: {
