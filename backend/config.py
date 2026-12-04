@@ -51,11 +51,13 @@ OCR_MIN_EMBEDDED_CHARS: int = 80
 OCR_FALLBACK_MIN_TOKENS: int = 10
 OCR_FALLBACK_MIN_CONFIDENCE: float = 0.55
 
-# Local Ollama LLM settings (Zero Paid API Mode by default)
+# Gemini API LLM settings (with deterministic fallback)
+GEMINI_API_KEY: str = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL: str = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 OLLAMA_BASE_URL: str = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 OLLAMA_PREFERRED_MODEL: str = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
-PREFER_LOCAL_OLLAMA: bool = os.environ.get("PREFER_LOCAL_OLLAMA", "true").lower() == "true"
-LLM_TIMEOUT_SECONDS: float = float(os.environ.get("SME_CFO_LLM_TIMEOUT", "12.0"))
+PREFER_LOCAL_OLLAMA: bool = os.environ.get("PREFER_LOCAL_OLLAMA", "false").lower() == "true"
+LLM_TIMEOUT_SECONDS: float = float(os.environ.get("SME_CFO_LLM_TIMEOUT", "15.0"))
 
 
 def is_live_llm_disabled() -> bool:

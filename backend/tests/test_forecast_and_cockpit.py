@@ -193,24 +193,19 @@ class TestForecastAndCockpit(unittest.TestCase):
         self.assertTrue(len(data["answer"]) > 20)
         self.assertTrue(data["agent_run_id"].startswith("run_"))
 
-        # 2. Live LLM enabled + mocked Ollama chat + timeout fallback
+        # 2. Live LLM enabled + mocked Gemini API + timeout fallback
         os.environ["SME_CFO_DISABLE_LIVE_LLM"] = "0"
+        os.environ["GEMINI_API_KEY"] = "test-gemini-key"
         try:
-            def _mock_ollama_get(url: str, **_kwargs):
-                if "/api/tags" in str(url):
-                    return _MockOllamaResponse({"models": [{"name": "qwen2.5:7b"}]})
+            def _mock_gemini_post(url: str, **_kwargs):
+                if "generateContent" in str(url):
+                    return _MockOllamaResponse({
+                        "candidates": [{"content": {"parts": [{"text": "- Grounded bullet from Gemini."}]}}]
+                    })
                 raise httpx.ConnectError("mock offline")
 
-            def _mock_ollama_post(url: str, **_kwargs):
-                if "/api/chat" in str(url):
-                    return _MockOllamaResponse({"message": {"content": "- Grounded bullet from Ollama."}})
-                raise httpx.ConnectError("mock offline")
-
-            with (
-                patch("services.llm_service.httpx.get", side_effect=_mock_ollama_get),
-                patch("services.llm_service.httpx.post", side_effect=_mock_ollama_post),
-            ):
-                ollama_resp = self.client.post(
+            with patch("services.llm_service.httpx.post", side_effect=_mock_gemini_post):
+                gemini_resp = self.client.post(
                     "/api/assistant/query",
                     json={
                         "client_id": "msme_acme_exports",
@@ -219,12 +214,12 @@ class TestForecastAndCockpit(unittest.TestCase):
                         "use_llm": True,
                     },
                 )
-                self.assertEqual(ollama_resp.status_code, 200, ollama_resp.text)
-                self.assertEqual(ollama_resp.json()["model_used"], "ollama/qwen2.5:7b")
-                self.assertIn("Grounded bullet from Ollama", ollama_resp.json()["answer"])
+                self.assertEqual(gemini_resp.status_code, 200, gemini_resp.text)
+                self.assertEqual(gemini_resp.json()["model_used"], "gemini/gemini-2.5-flash")
+                self.assertIn("Grounded bullet from Gemini", gemini_resp.json()["answer"])
 
-            # Ollama unreachable -> clean deterministic fallback with zero 500 error
-            with patch("services.llm_service.httpx.get", side_effect=httpx.ConnectError("Ollama down")):
+            # Gemini unreachable -> clean deterministic fallback with zero 500 error
+            with patch("services.llm_service.httpx.post", side_effect=httpx.ConnectError("Gemini down")):
                 fb_resp = self.client.post(
                     "/api/assistant/query",
                     json={
@@ -239,7 +234,8 @@ class TestForecastAndCockpit(unittest.TestCase):
 
             # Optional fast live Ollama probe (never fails if local daemon is stopped)
             live_status = probe_ollama_status(timeout=0.8)
-            self.assertEqual(live_status["mode"], "LOCAL_OLLAMA")
+            self.assertEqual(live_status["mode"], "GEMINI_API")
+            os.environ.pop("GEMINI_API_KEY", None)
             self.assertIn("available", live_status)
         finally:
             os.environ["SME_CFO_DISABLE_LIVE_LLM"] = "1"
